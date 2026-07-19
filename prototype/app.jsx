@@ -24,10 +24,47 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
   "headline": "serif"
 }/*EDITMODE-END*/;
 
+// ---------- Mock auth -------------------------------------------------------
+const USER_KEY = "cc_user";
+
+function readStoredUser() {
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function useMockUser() {
+  const [user, setUser] = useState(() => readStoredUser());
+  function signIn(email) {
+    const u = { email, signed_in_at: Date.now() };
+    localStorage.setItem(USER_KEY, JSON.stringify(u));
+    setUser(u);
+  }
+  function signOut() {
+    localStorage.removeItem(USER_KEY);
+    setUser(null);
+  }
+  return { user, signIn, signOut };
+}
+
 // ---------- Root ------------------------------------------------------------
 function App() {
   const [tab, setTab] = useState("chat");
   const [tweaks, setTweak] = useTweaks(TWEAK_DEFAULTS);
+  const [docs, setDocs] = useState(SEED.documents);
+
+  // Flip any initially-processing seed doc to ready after a short delay so
+  // the demo shows the transition. Shared between Chat (counts) and Upload.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDocs((d) => d.map((x) => (x.status === "processing" ? { ...x, status: "ready" } : x)));
+    }, 4500);
+    return () => clearTimeout(t);
+  }, []);
+  const { user, signIn, signOut } = useMockUser();
 
   // Apply tweak values to CSS vars so styles cascade.
   useEffect(() => {
@@ -46,13 +83,15 @@ function App() {
 
   return (
     <div className="app">
-      <Sidebar tab={tab} setTab={setTab} />
+      <Sidebar tab={tab} setTab={setTab} user={user} onSignOut={signOut} />
       <main className="surface" data-screen-label={tab}>
-        {tab === "chat"      && <ChatScreen />}
-        {tab === "upload"    && <UploadScreen />}
+        {tab === "chat"      && <ChatScreen docs={docs} />}
+        {tab === "upload"    && <UploadScreen docs={docs} setDocs={setDocs} />}
         {tab === "deadlines" && <DeadlinesScreen />}
         {tab === "careers"   && <CareersScreen />}
       </main>
+
+      {!user && <AuthGate onSignIn={signIn} />}
 
       <TweaksPanel title="Tweaks">
         <TweakSection title="Look">
@@ -87,13 +126,14 @@ function App() {
 }
 
 // ---------- Sidebar ---------------------------------------------------------
-function Sidebar({ tab, setTab }) {
+function Sidebar({ tab, setTab, user, onSignOut }) {
   const nav = [
     { id: "chat",      label: "Chat",      icon: IconChat },
     { id: "upload",    label: "Upload",    icon: IconUpload },
     { id: "deadlines", label: "Deadlines", icon: IconCalendar },
     { id: "careers",   label: "Careers",   icon: IconBriefcase },
   ];
+  const initial = (user?.email || "?")[0].toUpperCase();
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -114,11 +154,16 @@ function Sidebar({ tab, setTab }) {
       </nav>
       <div className="sidebar-footer">
         <div className="user-pill">
-          <span className="user-avatar">A</span>
-          <div>
-            <div className="user-name">Aanya · 3rd year</div>
-            <div className="user-meta">CSE · demo workspace</div>
+          <span className="user-avatar">{initial}</span>
+          <div className="user-pill-text">
+            <div className="user-name">{user?.email || "Not signed in"}</div>
+            <div className="user-meta">demo workspace</div>
           </div>
+          {user && (
+            <button type="button" className="user-signout mono" onClick={onSignOut} title="Sign out">
+              sign out
+            </button>
+          )}
         </div>
         <div className="footer-mono">grounded answers · RAG over your PDFs</div>
       </div>
@@ -126,16 +171,85 @@ function Sidebar({ tab, setTab }) {
   );
 }
 
+function AuthGate({ onSignIn }) {
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState(false);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  function submit(e) {
+    e?.preventDefault?.();
+    const v = email.trim();
+    if (!isEmailish(v)) return;
+    setSent(true);
+    // Brief "magic link sent" toast then sign in.
+    setTimeout(() => onSignIn(v), 900);
+  }
+
+  return (
+    <div className="modal-backdrop auth-backdrop">
+      <div className="modal auth-modal" role="dialog" aria-modal="true" aria-label="Sign in">
+        <header className="modal-head auth-head">
+          <div>
+            <div className="modal-eyebrow mono">Sign in</div>
+            <h2 className="modal-title">Get a magic link</h2>
+          </div>
+        </header>
+        <form className="auth-body" onSubmit={submit}>
+          <label className="auth-label" htmlFor="auth-email">College email</label>
+          <input
+            id="auth-email"
+            ref={inputRef}
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            placeholder="you@university.edu"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            disabled={sent}
+            required
+          />
+          <button
+            type="submit"
+            className="auth-submit"
+            disabled={sent || !isEmailish(email)}
+          >
+            {sent ? "Check your inbox…" : "Send magic link"}
+          </button>
+          <p className="auth-note mono">
+            Demo: no real email is sent. We unlock the workspace as soon as you submit.
+          </p>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function isEmailish(s) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+}
+
 // ---------- Chat ------------------------------------------------------------
-function ChatScreen() {
+function ChatScreen({ docs }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
+  const [activeCitation, setActiveCitation] = useState(null);
   const scrollRef = useRef(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 9e9, behavior: "smooth" });
   }, [messages, pending]);
+
+  useEffect(() => {
+    if (!activeCitation) return;
+    const onKey = (e) => e.key === "Escape" && setActiveCitation(null);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [activeCitation]);
 
   async function ask(q) {
     const question = (q ?? input).trim();
@@ -152,7 +266,7 @@ function ChatScreen() {
     setMessages((m) => [
       ...m,
       { role: "user", content: question },
-      { role: "assistant", content: "", citations, status: "thinking" },
+      { role: "assistant", content: "", citations, question, status: "thinking" },
     ]);
 
     let answer;
@@ -199,6 +313,20 @@ function ChatScreen() {
     setPending(false);
   }
 
+  function openCitation(msg, idx) {
+    const cit = msg.citations?.find((c) => c.index === idx);
+    if (!cit) return;
+    const chunk = SEED.chunks.find((c) => c.doc === cit.doc);
+    if (!chunk) return;
+    setActiveCitation({
+      index: cit.index,
+      doc: cit.doc,
+      similarity: cit.similarity,
+      text: chunk.text,
+      question: msg.question || "",
+    });
+  }
+
   return (
     <div className="chat-screen">
       <header className="screen-header">
@@ -207,18 +335,20 @@ function ChatScreen() {
           <p className="subtle">Every answer cites the source PDF. Nothing else.</p>
         </div>
         <div className="header-meta">
-          <span className="mono-pill">{SEED.documents.filter(d => d.status === "ready").length} docs indexed</span>
+          <span className="mono-pill">{docs.filter((d) => d.status === "ready").length} docs indexed</span>
         </div>
       </header>
 
       <div ref={scrollRef} className="chat-scroll">
         <div className="chat-inner">
           {messages.length === 0 && <ChatEmpty onPick={ask} />}
-          {messages.map((m, i) => <Bubble key={i} msg={m} />)}
+          {messages.map((m, i) => (
+            <Bubble key={i} msg={m} onCitationClick={(idx) => openCitation(m, idx)} />
+          ))}
           {pending && messages[messages.length - 1]?.content === "" && (
             <div className="thinking">
               <span /><span /><span />
-              <span className="thinking-label">retrieving from {SEED.documents.length} docs…</span>
+              <span className="thinking-label">retrieving from {docs.length} docs…</span>
             </div>
           )}
         </div>
@@ -239,8 +369,25 @@ function ChatScreen() {
         </div>
         <div className="composer-meta">
           <span className="mono">grounded · top-6 cosine · cite-or-decline</span>
+          {messages.length > 0 && (
+            <button
+              type="button"
+              className="composer-clear"
+              onClick={() => !pending && setMessages([])}
+              disabled={pending}
+            >
+              clear
+            </button>
+          )}
         </div>
       </div>
+
+      {activeCitation && (
+        <CitationModal
+          citation={activeCitation}
+          onClose={() => setActiveCitation(null)}
+        />
+      )}
     </div>
   );
 }
@@ -271,7 +418,7 @@ function ChatEmpty({ onPick }) {
   );
 }
 
-function Bubble({ msg }) {
+function Bubble({ msg, onCitationClick }) {
   if (msg.role === "user") {
     return (
       <div className="bubble-row user">
@@ -282,15 +429,23 @@ function Bubble({ msg }) {
   return (
     <div className="bubble-row assistant">
       <div className="assistant-eyebrow mono">Copilot</div>
-      <div className="bubble-text">{renderWithCitations(msg.content, msg.citations || [])}</div>
+      <div className="bubble-text">
+        {renderWithCitations(msg.content, msg.citations || [], onCitationClick)}
+      </div>
       {msg.citations && msg.citations.length > 0 && (
         <div className="citations">
           {msg.citations.map((c) => (
-            <span key={c.index} className="citation-chip">
+            <button
+              key={c.index}
+              type="button"
+              className="citation-chip"
+              onClick={() => onCitationClick?.(c.index)}
+              title={`Open "${c.doc}"`}
+            >
               <span className="citation-n">[{c.index}]</span>
               <span className="citation-doc">{c.doc}</span>
               <span className="citation-sim mono">{c.similarity.toFixed(2)}</span>
-            </span>
+            </button>
           ))}
         </div>
       )}
@@ -298,15 +453,83 @@ function Bubble({ msg }) {
   );
 }
 
-function renderWithCitations(text, citations) {
+function CitationModal({ citation, onClose }) {
+  const tokens = useMemo(() => {
+    return (citation.question.toLowerCase().match(/[a-z0-9]+/g) || [])
+      .filter((t) => t.length > 2);
+  }, [citation.question]);
+
+  function backdropClick(e) {
+    if (e.target === e.currentTarget) onClose();
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={backdropClick}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Source preview">
+        <header className="modal-head">
+          <div>
+            <div className="modal-eyebrow mono">
+              Source <span className="modal-cite-n">[{citation.index}]</span>
+              <span className="modal-sim"> · {citation.similarity.toFixed(2)} cosine</span>
+            </div>
+            <h2 className="modal-title">{citation.doc}</h2>
+          </div>
+          <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
+            <IconClose />
+          </button>
+        </header>
+        <div className="modal-body">
+          <p className="modal-text">{highlightTokens(citation.text, tokens)}</p>
+        </div>
+        <footer className="modal-foot mono">
+          In the real product this opens the source PDF page with the chunk highlighted.
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+function highlightTokens(text, tokens) {
+  if (!tokens.length) return text;
+  const re = new RegExp(`(${tokens.map(escapeRegex).join("|")})`, "ig");
+  const lower = new Set(tokens.map((t) => t.toLowerCase()));
+  const parts = text.split(re);
+  return parts.map((p, i) =>
+    lower.has(p.toLowerCase())
+      ? <mark key={i} className="cite-mark">{p}</mark>
+      : <span key={i}>{p}</span>
+  );
+}
+
+function escapeRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function renderWithCitations(text, citations, onClick) {
   const parts = text.split(/(\[\d+\])/g);
   return parts.map((p, i) => {
     const m = p.match(/^\[(\d+)\]$/);
     if (!m) return <span key={i}>{p}</span>;
     const n = Number(m[1]);
     const c = citations.find((x) => x.index === n);
+    if (!c) return <span key={i}>{p}</span>;
     return (
-      <sup key={i} className="inline-citation" title={c?.doc || ""}>{n}</sup>
+      <sup
+        key={i}
+        className="inline-citation"
+        role={onClick ? "button" : undefined}
+        tabIndex={onClick ? 0 : undefined}
+        title={`Open "${c.doc}"`}
+        onClick={() => onClick?.(n)}
+        onKeyDown={(e) => {
+          if (onClick && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            onClick(n);
+          }
+        }}
+      >
+        {n}
+      </sup>
     );
   });
 }
@@ -314,11 +537,8 @@ function renderWithCitations(text, citations) {
 // ---------- Upload ----------------------------------------------------------
 const INGEST_STEPS = ["parse", "chunk", "embed", "extract"];
 
-function UploadScreen() {
+function UploadScreen({ docs, setDocs }) {
   const [drag, setDrag] = useState(false);
-  const [docs, setDocs] = useState(() =>
-    SEED.documents.map((d) => (d.status === "processing" ? { ...d, step: "parse" } : d))
-  );
   const scheduled = useRef(new Set());
 
   function advance(id, step) {
@@ -347,11 +567,14 @@ function UploadScreen() {
     });
   }, [docs]);
 
-  function fakeDrop() {
+  function fakeDrop(droppedFile) {
     const id = "d" + Math.random().toString(36).slice(2, 7);
+    const titleFromFile = droppedFile?.name
+      ? droppedFile.name.replace(/\.pdf$/i, "")
+      : "New Campus Notice " + new Date().toLocaleTimeString();
     const newDoc = {
       id,
-      title: "New Campus Notice " + new Date().toLocaleTimeString(),
+      title: titleFromFile,
       kind: "notice",
       status: "processing",
       step: "parse",
@@ -373,8 +596,13 @@ function UploadScreen() {
         className={`dropzone ${drag ? "drag" : ""}`}
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
         onDragLeave={() => setDrag(false)}
-        onDrop={(e) => { e.preventDefault(); setDrag(false); fakeDrop(); }}
-        onClick={fakeDrop}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDrag(false);
+          const file = e.dataTransfer?.files?.[0];
+          fakeDrop(file);
+        }}
+        onClick={() => fakeDrop()}
       >
         <div className="drop-icon"><IconUpload /></div>
         <div className="drop-title">Drop campus PDFs here</div>
@@ -462,9 +690,20 @@ function DeadlinesScreen() {
           <h1 className="display">Deadlines</h1>
           <p className="subtle">Auto-extracted from your notices. Confidence shown per item.</p>
         </div>
-        <div className="seg">
-          <button className={view === "timeline" ? "on" : ""} onClick={() => setView("timeline")}>Timeline</button>
-          <button className={view === "calendar" ? "on" : ""} onClick={() => setView("calendar")}>Calendar</button>
+        <div className="deadlines-actions">
+          <div className="seg">
+            <button className={view === "timeline" ? "on" : ""} onClick={() => setView("timeline")}>Timeline</button>
+            <button className={view === "calendar" ? "on" : ""} onClick={() => setView("calendar")}>Calendar</button>
+          </div>
+          <button
+            type="button"
+            className="ics-btn"
+            onClick={() => downloadIcs(items)}
+            title="Download an .ics file you can import into Google / Apple / Outlook Calendar"
+          >
+            <IconDownload />
+            <span>Subscribe in Calendar</span>
+          </button>
         </div>
       </header>
 
@@ -624,6 +863,61 @@ function Row({ label, value, accent }) {
   );
 }
 
+// ---------- .ics export -----------------------------------------------------
+function deadlinesToIcs(items) {
+  // Build a minimal RFC-5545 VCALENDAR with one all-day VEVENT per deadline.
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//AI Campus Copilot//Prototype//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "X-WR-CALNAME:Campus Copilot Deadlines",
+  ];
+  const stamp = new Date()
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d+/, "");
+  for (const d of items) {
+    const start = d.date.replace(/-/g, "");
+    const end = new Date(new Date(d.date).getTime() + 86400000)
+      .toISOString()
+      .slice(0, 10)
+      .replace(/-/g, "");
+    const uid = `cc-${d.id}@campuscopilot.local`;
+    const kind = (d.kind || "event").toUpperCase();
+    lines.push(
+      "BEGIN:VEVENT",
+      `UID:${uid}`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${start}`,
+      `DTEND;VALUE=DATE:${end}`,
+      `SUMMARY:${icsEscape(d.title)}`,
+      `DESCRIPTION:${icsEscape(`From "${d.doc}"`)}`,
+      `CATEGORIES:${kind}`,
+      "END:VEVENT"
+    );
+  }
+  lines.push("END:VCALENDAR");
+  return lines.join("\r\n");
+}
+
+function icsEscape(s) {
+  return String(s).replace(/\\/g, "\\\\").replace(/,/g, "\\,").replace(/;/g, "\\;").replace(/\n/g, "\\n");
+}
+
+function downloadIcs(items) {
+  const blob = new Blob([deadlinesToIcs(items)], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "campus-deadlines.ics";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 // ---------- Helpers ---------------------------------------------------------
 function composeOfflineAnswer(question, retrieved) {
   const tokens = (question.toLowerCase().match(/[a-z0-9]+/g) || []).filter((t) => t.length > 2);
@@ -693,6 +987,8 @@ const IconUpload    = () => <Svg><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2
 const IconCalendar  = () => <Svg><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></Svg>;
 const IconBriefcase = () => <Svg><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></Svg>;
 const IconDoc       = () => <Svg><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></Svg>;
+const IconDownload  = () => <Svg><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></Svg>;
+const IconClose     = () => <Svg><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></Svg>;
 
 // ---------- Mount -----------------------------------------------------------
 ReactDOM.createRoot(document.getElementById("root")).render(<App />);

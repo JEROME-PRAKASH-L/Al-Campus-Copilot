@@ -255,7 +255,23 @@ input { font: inherit; }
   min-width: 64px;
 }
 .composer-inner button:disabled { opacity: 0.4; cursor: not-allowed; }
-.composer-meta { text-align: center; color: var(--muted); margin-top: 8px; }
+.composer-meta {
+  display: flex; justify-content: center; align-items: center; gap: 14px;
+  color: var(--muted); margin-top: 8px;
+}
+.composer-clear {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  padding: 2px 10px;
+  transition: color 0.12s, border-color 0.12s;
+}
+.composer-clear:hover { color: var(--ink); border-color: var(--ink-2); }
+.composer-clear:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* --- Upload --------------------------------------------------------------- */
 .dropzone {
@@ -378,6 +394,20 @@ input { font: inherit; }
 .seg button.on { background: white; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
 .seg-tight { margin-bottom: 20px; }
 
+.deadlines-actions { display: flex; align-items: center; gap: 10px; }
+.ics-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-family: var(--sans);
+  font-size: 13px;
+  color: var(--paper);
+  background: var(--accent);
+  border-radius: 8px;
+  padding: 7px 12px;
+  transition: filter 0.12s, transform 0.12s;
+}
+.ics-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.ics-btn svg { color: var(--paper); }
+
 /* --- Deadlines ------------------------------------------------------------ */
 .month { margin-bottom: 30px; }
 .month-title {
@@ -486,3 +516,202 @@ input { font: inherit; }
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+
+/* --- Mobile ---------------------------------------------------------------
+   Phone-sized viewports: turn the sidebar into a bottom tab bar, shrink the
+   pads, and let the calendar collapse into a compact list per cell. */
+@media (max-width: 720px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+
+  .sidebar {
+    order: 2;
+    flex-direction: row;
+    align-items: center;
+    gap: 0;
+    padding: 6px 8px;
+    border-right: 0;
+    border-top: 1px solid var(--rule);
+    background: rgba(255, 253, 248, 0.95);
+    position: sticky; bottom: 0; z-index: 5;
+  }
+  .brand, .sidebar-footer { display: none; }
+  .sidebar nav { display: flex; flex: 1; gap: 2px; }
+  .sidebar nav .nav-item {
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 0;
+    font-size: 11px;
+    text-align: center;
+    border-radius: 8px;
+  }
+
+  .surface { order: 1; }
+  .screen-pad { padding: 22px 18px 32px; }
+  .chat-screen { height: auto; }
+  .chat-screen .screen-header { padding: 22px 18px 14px; }
+  .chat-scroll { padding: 18px; }
+  .composer { padding: 12px 18px 14px; }
+  .display { font-size: 26px; }
+  .screen-header { flex-direction: column; align-items: flex-start; gap: 10px; }
+
+  .cal-cell { min-height: 56px; padding: 4px; }
+  .cal-item {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 10px;
+  }
+  .cal-dow { padding: 6px 2px; font-size: 9.5px; }
+}
+
+/* --- Citation modal -------------------------------------------------------- */
+.citation-chip {
+  cursor: pointer;
+  transition: border-color 0.12s, transform 0.12s;
+}
+.citation-chip:hover { border-color: var(--accent); transform: translateY(-1px); }
+.inline-citation[role="button"] { cursor: pointer; }
+.inline-citation[role="button"]:hover {
+  filter: brightness(0.94);
+}
+
+/* --- Modal backdrop (shared) ---------------------------------------------- */
+.modal-backdrop {
+  position: fixed; inset: 0;
+  background: rgba(26, 23, 20, 0.42);
+  display: grid; place-items: center;
+  z-index: 60;
+  padding: 24px;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+.modal {
+  width: 100%;
+  max-width: 620px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  box-shadow: 0 8px 32px rgba(26, 23, 20, 0.18);
+  overflow: hidden;
+  display: flex; flex-direction: column;
+  max-height: 86vh;
+}
+.modal-head {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 16px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.modal-eyebrow {
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 6px;
+}
+.modal-cite-n { color: var(--accent); font-weight: 500; }
+.modal-sim { color: var(--muted); }
+.modal-title {
+  font-family: var(--headline-font);
+  font-size: 22px;
+  margin: 0;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.modal-close {
+  width: 32px; height: 32px;
+  display: grid; place-items: center;
+  border-radius: 8px;
+  color: var(--muted);
+  transition: background 0.12s, color 0.12s;
+}
+.modal-close:hover { background: var(--paper-2); color: var(--ink); }
+
+.modal-body {
+  padding: 18px 22px;
+  overflow-y: auto;
+}
+.modal-text {
+  font-family: var(--headline-font);
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--ink);
+  margin: 0;
+}
+.cite-mark {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.modal-foot {
+  padding: 12px 22px 16px;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* --- Auth modal ----------------------------------------------------------- */
+.auth-backdrop { z-index: 80; background: rgba(26, 23, 20, 0.5); }
+.auth-modal { max-width: 420px; }
+.auth-body { padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 10px; }
+.auth-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.auth-body input {
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  font-size: 14px;
+  background: white;
+  outline: none;
+  transition: border-color 0.12s;
+}
+.auth-body input:focus { border-color: var(--accent); }
+.auth-submit {
+  margin-top: 6px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 500;
+  transition: filter 0.12s, transform 0.12s;
+}
+.auth-submit:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+.auth-submit:disabled { opacity: 0.55; cursor: not-allowed; }
+.auth-note {
+  color: var(--muted);
+  font-size: 10.5px;
+  text-transform: none;
+  letter-spacing: 0;
+  line-height: 1.5;
+  margin: 6px 0 0;
+}
+
+/* --- Sidebar user pill: sign-out button ----------------------------------- */
+.user-pill { gap: 10px; }
+.user-pill-text { flex: 1; min-width: 0; }
+.user-pill .user-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.user-signout {
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 4px 6px;
+  border-radius: 6px;
+  transition: color 0.12s, background 0.12s;
+}
+.user-signout:hover { color: var(--ink); background: var(--paper-2); }
